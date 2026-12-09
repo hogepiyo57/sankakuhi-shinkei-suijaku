@@ -254,6 +254,38 @@
   .solo-name { width: 100%; text-align: center; font-size: min(4.2vh, 32px); font-weight: bold; }
   #solo .stat { width: 240px; }
   #result .row { display: flex; gap: 24px; }
+
+  /* ランキング */
+  [hidden] { display: none !important; }
+  .row { display: flex; gap: 24px; }
+  #rankview { flex-direction: column; align-items: center; justify-content: center; gap: min(2vh, 16px); }
+  #rankview .choice { min-width: 220px; height: min(9vh, 64px); font-size: min(3.4vh, 26px); }
+  #rankList { width: min(640px, 94%); height: calc(10 * min(5.6vh, 48px) + 36px); display: flex; flex-direction: column; gap: 4px; }
+  .entry {
+    display: grid;
+    grid-template-columns: 90px 1fr 110px 120px;
+    align-items: center;
+    flex: none;
+    height: min(5.6vh, 48px);
+    padding: 0 20px;
+    border-radius: 10px;
+    background: var(--panel);
+    font-size: min(3.2vh, 24px);
+    font-weight: bold;
+    font-variant-numeric: tabular-nums;
+  }
+  .entry span:nth-child(n+3) { text-align: right; }
+  .entry.me { background: #fff6d6; box-shadow: inset 0 0 0 3px #e0a800; }
+  #rankStatus { min-height: 1.5em; font-size: min(3.2vh, 24px); font-weight: bold; }
+  #rankClose { height: min(10vh, 72px); }
+  #entryDialog { display: none; position: fixed; inset: 0; z-index: 10; justify-content: center; align-items: flex-start; padding-top: 6vh; background: rgba(20, 28, 40, .6); }
+  #entryDialog.active { display: flex; }
+  #entryName {
+    width: 320px; height: 72px; border-radius: 14px; border: 3px solid var(--line);
+    font: inherit; font-size: 30px; text-align: center; color: var(--ink);
+    -webkit-user-select: text; user-select: text;
+  }
+  #entryDialog .dialog { gap: 22px; padding: 28px 40px; }
 </style>
 </head>
 <body>
@@ -271,7 +303,10 @@
     <button type="button" class="choice" data-level="acute">鋭角</button>
     <button type="button" class="choice" data-level="full"></button>
   </div>
-  <button type="button" id="startButton" class="big">開始</button>
+  <div class="row">
+    <button type="button" id="startButton" class="big">開始</button>
+    <button type="button" id="rankButton" class="big secondary" hidden>ランキング</button>
+  </div>
 </section>
 
 <section id="play" class="screen">
@@ -286,11 +321,32 @@
   <h2>結果</h2>
   <div id="ranking"></div>
   <div id="solo"></div>
+  <button type="button" id="registerButton" class="big" hidden>ランキングに登録</button>
   <div class="row">
     <button type="button" id="againButton" class="big">もう一回</button>
     <button type="button" id="homeButton" class="big secondary">最初に戻る</button>
   </div>
 </section>
+
+<section id="rankview" class="screen">
+  <div id="rankLevels" class="choices">
+    <button type="button" class="choice" data-rank="acute">鋭角</button>
+    <button type="button" class="choice" data-rank="full"></button>
+  </div>
+  <div id="rankStatus" role="status"></div>
+  <div id="rankList"></div>
+  <button type="button" id="rankClose" class="big secondary">戻る</button>
+</section>
+
+<div id="entryDialog" role="dialog" aria-modal="true">
+  <div class="dialog">
+    <input id="entryName" type="text" maxlength="6" placeholder="ニックネーム" autocomplete="off" enterkeyhint="done">
+    <div class="row">
+      <button type="button" id="entryCancel" class="big secondary">やめる</button>
+      <button type="button" id="entrySend" class="big">登録</button>
+    </div>
+  </div>
+</div>
 
 <div id="confirm" role="dialog" aria-modal="true">
   <div class="dialog">
@@ -305,6 +361,9 @@
 <script src="katex/katex.min.js"></script>
 <script>
 "use strict";
+
+/* ランキング用 Apps Script のウェブアプリ URL（空ならランキングは表示しない） */
+let RANKING_URL = "https://script.google.com/macros/s/AKfycbwa8Q7TxJf2ZzdkvBtW8O_RD9DFJmhbZOW_ptwXbgKIgcAtg5pYw0PDkLnz_i7qX5lK/exec";
 
 /* ===== LOGIC START（DOM を使わない部分） ===== */
 const PAIR_COUNT = 8;
@@ -456,6 +515,8 @@ function startGame() {
   document.activeElement.blur();
   game = {
     count: setting.count,
+    level: setting.level,
+    sent: false,
     cards: makeDeck(setting.level),
     scores: new Array(setting.count).fill(0),
     turn: 0,
@@ -594,7 +655,89 @@ function showResult() {
       '<div class="rank' + (r.rank === 1 ? " first" : "") + '" style="--c:' + PLAYER_COLORS[r.player] + '">' +
       "<span>" + r.rank + "位</span><span>" + playerName(r.player) + "</span><span>" + r.score + "組</span></div>").join("");
   }
+  updateRegister();
   showScreen("result");
+}
+
+/* ===== ランキング（1人プレイ） ===== */
+const RANKING_TIMEOUT = 10000;
+let rankToken = 0;       // 古い応答で表示を上書きしないための番号
+let rankBack = "start";  // ランキング画面の「戻る」の行き先
+
+function updateRegister() {
+  const button = $("registerButton");
+  button.hidden = !(RANKING_URL && game && game.count === 1) || game.sent;
+}
+
+async function fetchRanking(url, options) {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), RANKING_TIMEOUT);
+  try {
+    const res = await fetch(url, Object.assign({ signal: abort.signal }, options));
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    return await res.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const formatTenths = sec => Math.floor(sec / 60) + ":" + (sec % 60).toFixed(1).padStart(4, "0");
+
+function openRankView(level, back) {
+  rankBack = back;
+  for (const b of document.querySelectorAll("[data-rank]")) {
+    b.setAttribute("aria-pressed", String(b.dataset.rank === level));
+  }
+  $("rankLevels").hidden = back === "result";
+  $("rankList").textContent = "";
+  $("rankStatus").textContent = "読み込み中…";
+  showScreen("rankview");
+}
+
+function drawRanking(data, myRank) {
+  $("rankStatus").textContent = myRank ? myRank + "位 ／ " + data.total + "件" : (data.top.length ? "" : "記録なし");
+  $("rankList").innerHTML = data.top.map((r, i) =>
+    '<div class="entry' + (i + 1 === myRank ? " me" : "") + '"><span>' + (i + 1) + "位</span><span>" +
+    escapeHtml(String(r.name)) + "</span><span>" + Number(r.moves) + "手</span><span>" +
+    formatTenths(Number(r.time)) + "</span></div>").join("");
+}
+
+async function loadRanking(level) {
+  openRankView(level, "start");
+  const token = ++rankToken;
+  try {
+    const data = await fetchRanking(RANKING_URL + "?level=" + level);
+    if (!data.ok) throw new Error(data.error);
+    if (token === rankToken) drawRanking(data, 0);
+  } catch (e) {
+    if (token === rankToken) $("rankStatus").textContent = "接続できませんでした";
+  }
+}
+
+async function sendRecord() {
+  const name = Array.from($("entryName").value.trim()).slice(0, NAME_MAX).join("");
+  if (!name || !game || game.sent) return;
+  const record = game;
+  record.sent = true;  // 二重送信を防ぐ。失敗したら戻す
+  setting.names[0] = name;
+  $("names").children[0].value = name;
+  $("entryDialog").classList.remove("active");
+  openRankView(record.level, "result");
+  $("rankStatus").textContent = "登録中…";
+  const token = ++rankToken;
+  try {
+    const data = await fetchRanking(RANKING_URL, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({ name, level: record.level, moves: record.moves, timeMs: record.elapsed })
+    });
+    if (!data.ok) throw new Error(data.error);
+    if (token === rankToken) drawRanking(data, data.rank);
+  } catch (e) {
+    record.sent = false;
+    if (token === rankToken) $("rankStatus").textContent = "登録できませんでした";
+  }
+  updateRegister();
 }
 
 /* カードの大きさに合わせて数式の文字サイズを決める */
@@ -635,6 +778,20 @@ $("okButton").addEventListener("click", () => { stopGame(); showScreen("start");
 window.addEventListener("resize", fitCards);
 document.addEventListener("dblclick", e => e.preventDefault());
 document.addEventListener("gesturestart", e => e.preventDefault());
+document.querySelector('[data-rank="full"]').innerHTML = document.querySelector('[data-level="full"]').innerHTML;
+$("rankButton").hidden = !RANKING_URL;
+$("rankButton").addEventListener("click", () => loadRanking(setting.level));
+for (const b of document.querySelectorAll("[data-rank]")) {
+  b.addEventListener("click", () => loadRanking(b.dataset.rank));
+}
+$("rankClose").addEventListener("click", () => { rankToken++; showScreen(rankBack); });
+$("registerButton").addEventListener("click", () => {
+  $("entryName").value = setting.names[0];
+  $("entryDialog").classList.add("active");
+});
+$("entryCancel").addEventListener("click", () => $("entryDialog").classList.remove("active"));
+$("entrySend").addEventListener("click", sendRecord);
+$("entryName").addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing) e.target.blur(); });
 updateChoices();
 </script>
 </body>
