@@ -286,27 +286,56 @@
     -webkit-user-select: text; user-select: text;
   }
   #entryDialog .dialog { gap: 22px; padding: 28px 40px; }
+
+  /* トップ画面 */
+  #start { position: relative; gap: min(3vh, 26px); padding-top: 6vh; }
+  .title { display: flex; align-items: center; gap: 28px; }
+  .sample {
+    display: flex; align-items: center; justify-content: center;
+    width: min(15vh, 112px); height: min(12vh, 90px);
+    border-radius: 14px; border: 4px solid; box-shadow: 0 3px 6px rgba(0, 0, 0, .18);
+    font-size: min(2.8vh, 22px);
+  }
+  .sample.expr { background: var(--expr-bg); border-color: var(--expr-line); transform: rotate(-7deg); }
+  .sample.value { background: var(--value-bg); border-color: var(--value-line); transform: rotate(7deg); }
+  .group { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; }
+  .label { font-size: min(2.6vh, 20px); font-weight: bold; color: var(--sub); letter-spacing: .2em; }
+  .group #names { margin-top: 4px; }
+  #startButton { min-width: 440px; height: min(14vh, 100px); border-radius: 50px; font-size: min(5.4vh, 40px); letter-spacing: .3em; margin-top: min(1.5vh, 12px); box-shadow: 0 6px 14px rgba(232, 102, 60, .4); }
+  #rankButton {
+    position: absolute; top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right));
+    height: 48px; padding: 0 18px; border-radius: 24px; border: 2px solid var(--line);
+    background: var(--panel); font-size: 17px; font-weight: bold;
+  }
 </style>
 </head>
 <body>
 
 <section id="start" class="screen active">
-  <h1>三角比 神経衰弱</h1>
-  <div id="counts" class="choices">
-    <button type="button" class="choice" data-count="1">1人</button>
-    <button type="button" class="choice" data-count="2">2人</button>
-    <button type="button" class="choice" data-count="3">3人</button>
-    <button type="button" class="choice" data-count="4">4人</button>
+  <button type="button" id="rankButton" hidden>ランキング</button>
+  <div class="title">
+    <div id="sampleExpr" class="sample expr" aria-hidden="true"></div>
+    <h1>三角比 神経衰弱</h1>
+    <div id="sampleValue" class="sample value" aria-hidden="true"></div>
   </div>
-  <div id="names"></div>
-  <div id="levels" class="choices">
-    <button type="button" class="choice" data-level="acute">鋭角</button>
-    <button type="button" class="choice" data-level="full"></button>
+  <div class="group">
+    <div class="label">人数</div>
+    <div id="counts" class="choices">
+      <button type="button" class="choice" data-count="1">1人</button>
+      <button type="button" class="choice" data-count="2">2人</button>
+      <button type="button" class="choice" data-count="3">3人</button>
+      <button type="button" class="choice" data-count="4">4人</button>
+    </div>
+    <div id="names"></div>
   </div>
-  <div class="row">
-    <button type="button" id="startButton" class="big">開始</button>
-    <button type="button" id="rankButton" class="big secondary" hidden>ランキング</button>
+  <div class="group">
+    <div class="label">難易度</div>
+    <div id="levels" class="choices">
+      <button type="button" class="choice" data-level="acute">鋭角</button>
+      <button type="button" class="choice" data-level="full">鈍角あり</button>
+    </div>
   </div>
+  <button type="button" id="startButton" class="big">開始</button>
 </section>
 
 <section id="play" class="screen">
@@ -493,6 +522,7 @@ function showScreen(id) {
 }
 
 function updateChoices() {
+  $("rankButton").hidden = !RANKING_URL || setting.count !== 1;  // ランキングは1人用
   [...$("names").children].forEach((input, p) => { input.hidden = p >= setting.count; });
   for (const b of document.querySelectorAll("[data-count]")) {
     b.setAttribute("aria-pressed", String(Number(b.dataset.count) === setting.count));
@@ -750,7 +780,8 @@ function fitCards() {
   $("board").style.setProperty("--fv", Math.floor(Math.min(w / 3.8, h / 3.7)) + "px");
 }
 
-document.querySelector('[data-level="full"]').innerHTML = tex("0^\\circ") + "〜" + tex("180^\\circ");
+$("sampleExpr").innerHTML = tex("\\sin 30^\\circ");
+$("sampleValue").innerHTML = tex("\\dfrac{1}{2}");
 for (const b of document.querySelectorAll("[data-count]")) {
   b.addEventListener("click", () => { setting.count = Number(b.dataset.count); updateChoices(); });
 }
@@ -779,7 +810,6 @@ window.addEventListener("resize", fitCards);
 document.addEventListener("dblclick", e => e.preventDefault());
 document.addEventListener("gesturestart", e => e.preventDefault());
 document.querySelector('[data-rank="full"]').innerHTML = document.querySelector('[data-level="full"]').innerHTML;
-$("rankButton").hidden = !RANKING_URL;
 $("rankButton").addEventListener("click", () => loadRanking(setting.level));
 for (const b of document.querySelectorAll("[data-rank]")) {
   b.addEventListener("click", () => loadRanking(b.dataset.rank));
