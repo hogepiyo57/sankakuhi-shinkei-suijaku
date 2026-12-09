@@ -93,8 +93,9 @@
     font-size: min(4.2vh, 32px);
     font-weight: bold;
   }
-  #levels .choice { min-width: 240px; line-height: 1.15; }
-  #levels .choice small { display: block; font-size: .5em; font-weight: normal; }
+  #levels .choice { min-width: 240px; }
+  .choice { line-height: 1.15; }
+  .choice small { display: block; font-size: .5em; font-weight: normal; }
   .choice[aria-pressed="true"] { border-color: var(--main); background: var(--main); color: #fff; }
   .big {
     min-width: 280px;
@@ -332,9 +333,9 @@
   <div class="group">
     <div class="label">難易度</div>
     <div id="levels" class="choices">
-      <button type="button" class="choice" data-level="acute">鋭角</button>
-      <button type="button" class="choice" data-level="full">鈍角あり</button>
-      <button type="button" class="choice" data-level="full30">30枚<small>鈍角あり</small></button>
+      <button type="button" class="choice" data-level="acute">鋭角<small>16枚</small></button>
+      <button type="button" class="choice" data-level="full">鈍角あり<small>16枚</small></button>
+      <button type="button" class="choice" data-level="full30">鈍角あり<small>30枚</small></button>
     </div>
   </div>
   <button type="button" id="startButton" class="big">開始</button>
@@ -821,7 +822,9 @@ $("okButton").addEventListener("click", () => { stopGame(); showScreen("start");
 window.addEventListener("resize", fitCards);
 document.addEventListener("dblclick", e => e.preventDefault());
 document.addEventListener("gesturestart", e => e.preventDefault());
-document.querySelector('[data-rank="full"]').innerHTML = document.querySelector('[data-level="full"]').innerHTML;
+for (const level of ["acute", "full"]) {
+  document.querySelector('[data-rank="' + level + '"]').innerHTML = document.querySelector('[data-level="' + level + '"]').innerHTML;
+}
 $("rankButton").addEventListener("click", () => loadRanking(setting.level));
 for (const b of document.querySelectorAll("[data-rank]")) {
   b.addEventListener("click", () => loadRanking(b.dataset.rank));
