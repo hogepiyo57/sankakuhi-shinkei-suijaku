@@ -93,7 +93,8 @@
     font-size: min(4.2vh, 32px);
     font-weight: bold;
   }
-  #levels .choice { min-width: 280px; }
+  #levels .choice { min-width: 240px; line-height: 1.15; }
+  #levels .choice small { display: block; font-size: .5em; font-weight: normal; }
   .choice[aria-pressed="true"] { border-color: var(--main); background: var(--main); color: #fff; }
   .big {
     min-width: 280px;
@@ -115,8 +116,8 @@
     min-width: 0;
     min-height: 0;
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    grid-template-rows: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr));
+    grid-template-rows: repeat(var(--rows, 4), minmax(0, 1fr));
     gap: 10px;
     --fe: 36px;
     --fv: 40px;
@@ -333,6 +334,7 @@
     <div id="levels" class="choices">
       <button type="button" class="choice" data-level="acute">鋭角</button>
       <button type="button" class="choice" data-level="full">鈍角あり</button>
+      <button type="button" class="choice" data-level="full30">30枚<small>鈍角あり</small></button>
     </div>
   </div>
   <button type="button" id="startButton" class="big">開始</button>
@@ -395,8 +397,6 @@
 let RANKING_URL = "https://script.google.com/macros/s/AKfycbwa8Q7TxJf2ZzdkvBtW8O_RD9DFJmhbZOW_ptwXbgKIgcAtg5pYw0PDkLnz_i7qX5lK/exec";
 
 /* ===== LOGIC START（DOM を使わない部分） ===== */
-const PAIR_COUNT = 8;
-
 const VALUES = {
   "0":      { tex: "0",                          num: 0 },
   "1/2":    { tex: "\\dfrac{1}{2}",              num: 1 / 2 },
@@ -421,13 +421,20 @@ const TABLE = {
 
 /* 難易度ごとの出題の内訳（角度のグループと枚数） */
 const LEVELS = {
-  acute: [{ angles: [30, 45, 60], count: 8 }],
-  full: [
+  acute: { pairs: 8, groups: [{ angles: [30, 45, 60], count: 8 }] },
+  full: { pairs: 8, groups: [
     { angles: [120, 135, 150], count: 4 },
     { angles: [30, 45, 60],    count: 2 },
     { angles: [0, 90, 180],    count: 2 }
-  ]
+  ] },
+  /* 30 枚（15 組）。鋭角だけでは式が足りないので鈍角ありのみ */
+  full30: { pairs: 15, groups: [
+    { angles: [120, 135, 150], count: 7 },
+    { angles: [30, 45, 60],    count: 4 },
+    { angles: [0, 90, 180],    count: 4 }
+  ] }
 };
+const BOARD = { 8: { cols: 4, rows: 4 }, 15: { cols: 6, rows: 5 } };
 const MAX_SAME_VALUE = 2;   // 同じ値になる式は 2 つまで
 
 function shuffle(list) {
@@ -450,14 +457,16 @@ function formulasFor(angles) {
 }
 
 function pickFormulas(level) {
-  /* sin・cos・tan は 3・3・2 組。どれが 2 組になるかは毎回ランダム */
-  const quota = { sin: 3, cos: 3, tan: 3 };
-  quota[shuffle(Object.keys(quota))[0]] = 2;
+  /* sin・cos・tan を同じ組数に。割り切れないときは、どれが少なくなるかを毎回ランダムに（8 組なら 3・3・2） */
+  const pairs = LEVELS[level].pairs;
+  const fns = shuffle(Object.keys(TABLE));
+  const quota = {};
+  fns.forEach((fn, i) => { quota[fn] = Math.floor(pairs / 3) + (i < pairs % 3 ? 1 : 0); });
   for (;;) {
     const used = {};
     const picked = [];
     let ok = true;
-    for (const group of LEVELS[level]) {
+    for (const group of LEVELS[level].groups) {
       let n = 0;
       for (const f of shuffle(formulasFor(group.angles))) {
         if (n === group.count) break;
@@ -522,7 +531,7 @@ function showScreen(id) {
 }
 
 function updateChoices() {
-  $("rankButton").hidden = !RANKING_URL || setting.count !== 1;  // ランキングは1人用
+  $("rankButton").hidden = !RANKING_URL || setting.count !== 1 || setting.level === "full30";  // ランキングは1人・16枚用
   [...$("names").children].forEach((input, p) => { input.hidden = p >= setting.count; });
   for (const b of document.querySelectorAll("[data-count]")) {
     b.setAttribute("aria-pressed", String(Number(b.dataset.count) === setting.count));
@@ -547,6 +556,7 @@ function startGame() {
     count: setting.count,
     level: setting.level,
     sent: false,
+    pairs: LEVELS[setting.level].pairs,
     cards: makeDeck(setting.level),
     scores: new Array(setting.count).fill(0),
     turn: 0,
@@ -562,6 +572,8 @@ function startGame() {
 
   const board = $("board");
   board.textContent = "";
+  board.style.setProperty("--cols", BOARD[game.pairs].cols);
+  board.style.setProperty("--rows", BOARD[game.pairs].rows);
   game.cards.forEach((card, i) => {
     const el = document.createElement("button");
     el.type = "button";
@@ -644,7 +656,7 @@ function flipCard(i) {
     game.found++;
     game.scores[game.turn]++;
     if (game.count > 1) updatePlayers();
-    if (game.found === PAIR_COUNT) {
+    if (game.found === game.pairs) {
       game.locked = true;
       if (game.count === 1) {
         tick();
@@ -696,7 +708,7 @@ let rankBack = "start";  // ランキング画面の「戻る」の行き先
 
 function updateRegister() {
   const button = $("registerButton");
-  button.hidden = !(RANKING_URL && game && game.count === 1) || game.sent;
+  button.hidden = !(RANKING_URL && game && game.count === 1 && game.pairs === 8) || game.sent;
 }
 
 async function fetchRanking(url, options) {
