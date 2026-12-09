@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>三角比 神経衰弱</title>
+<link rel="stylesheet" href="katex/katex.min.css">
+<style>
+  :root {
+    --bg: #eef1f5;
+    --panel: #ffffff;
+    --ink: #1f2a37;
+    --sub: #5b6775;
+    --line: #cfd6df;
+    --main: #2f6690;
+    --back: #34495e;
+    --back2: #3d556d;
+    --expr-bg: #e3f1ff;
+    --expr-line: #2b7bd0;
+    --value-bg: #fff2cc;
+    --value-line: #d99a00;
+  }
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic UI", "Meiryo", system-ui, sans-serif;
+  }
+  body { position: fixed; inset: 0; }
+  button { font: inherit; color: inherit; border: none; background: none; cursor: pointer; }
+
+  .screen {
+    display: none;
+    width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    padding:
+      max(12px, env(safe-area-inset-top))
+      max(12px, env(safe-area-inset-right))
+      max(12px, env(safe-area-inset-bottom))
+      max(12px, env(safe-area-inset-left));
+  }
+  .screen.active { display: flex; }
+
+  /* 開始画面・終了画面 */
+  #start, #result {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: min(4.5vh, 40px);
+  }
+  #start { justify-content: flex-start; padding-top: 7vh; }
+  #names { display: flex; gap: 12px; justify-content: center; width: 100%; }
+  #names input {
+    width: min(220px, 22vw);
+    height: min(10vh, 72px);
+    border-radius: 14px;
+    border: 3px solid var(--line);
+    border-bottom: 8px solid var(--c);
+    background: var(--panel);
+    color: var(--ink);
+    font: inherit;
+    font-size: max(16px, min(3.4vh, 26px));
+    text-align: center;
+    -webkit-user-select: text;
+    user-select: text;
+  }
+  #names input[hidden] { display: none; }
+  h1 { font-size: min(7vh, 54px); letter-spacing: .08em; }
+  h2 { font-size: min(6vh, 44px); letter-spacing: .2em; }
+  .choices { display: flex; gap: 16px; }
+  .choice {
+    min-width: 130px;
+    height: min(13vh, 96px);
+    padding: 0 24px;
+    border-radius: 18px;
+    border: 3px solid var(--line);
+    background: var(--panel);
+    font-size: min(4.2vh, 32px);
+    font-weight: bold;
+  }
+  #levels .choice { min-width: 280px; }
+  .choice[aria-pressed="true"] { border-color: var(--main); background: var(--main); color: #fff; }
+  .big {
+    min-width: 280px;
+    height: min(12vh, 88px);
+    padding: 0 32px;
+    border-radius: 44px;
+    background: #e8663c;
+    color: #fff;
+    font-size: min(4.2vh, 32px);
+    font-weight: bold;
+  }
+  .big.secondary { background: var(--panel); color: var(--ink); border: 3px solid var(--line); }
+  .big:active, .choice:active, .quit:active { filter: brightness(.92); }
+
+  /* プレイ画面 */
+  #play { gap: 14px; }
+  #board {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-rows: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+    --fe: 36px;
+    --fv: 40px;
+  }
+  .card {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    border-radius: 14px;
+    border: 4px solid #fff;
+    background: repeating-linear-gradient(45deg, var(--back) 0 12px, var(--back2) 12px 24px);
+    box-shadow: 0 3px 6px rgba(0, 0, 0, .22);
+  }
+  .face {
+    display: none;
+    position: absolute;
+    inset: 0;
+    align-items: center;
+    justify-content: center;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+  .face .katex { font-size: 1.15em; }
+  .card.open { animation: flip .22s ease-out; box-shadow: 0 2px 4px rgba(0, 0, 0, .18); }
+  .card.open .face { display: flex; }
+  .card.expr.open { background: var(--expr-bg); border-color: var(--expr-line); }
+  .card.value.open { background: var(--value-bg); border-color: var(--value-line); }
+  .card.expr .face { font-size: var(--fe); }
+  .card.value .face { font-size: var(--fv); }
+  .card.closing { animation: flip .22s ease-out; }
+  .card.matched { border-color: var(--owner); border-width: 7px; box-shadow: none; }
+  .card.matched.open { border-color: var(--owner); animation: got .5s ease-out; }
+  .card.matched .face { opacity: .45; }
+  @keyframes flip { from { transform: scaleX(.05); } to { transform: scaleX(1); } }
+  @keyframes got { 0% { transform: scale(1); } 45% { transform: scale(1.08); } 100% { transform: scale(1); } }
+
+  #side {
+    width: clamp(190px, 21vw, 280px);
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-height: 0;
+  }
+  #status { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+  .player {
+    --c: var(--main);
+    flex: 0 1 120px;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    border-radius: 16px;
+    border: 3px solid var(--line);
+    border-left: 14px solid var(--c);
+    background: var(--panel);
+    line-height: 1.2;
+  }
+  .player .name { font-size: min(2.8vh, 22px); font-weight: bold; }
+  .player .score { font-size: min(5vh, 40px); font-weight: bold; font-variant-numeric: tabular-nums; }
+  .player .score small { font-size: .55em; margin-left: .15em; }
+  .player.turn {
+    flex-basis: 180px;
+    background: var(--c);
+    border: 3px solid var(--c);
+    color: #fff;
+    box-shadow: 0 0 0 5px #fff, 0 0 0 10px var(--c);
+    margin: 10px 8px;
+  }
+  .player.turn .name { font-size: min(3.8vh, 2.35vw, 31px); white-space: nowrap; }
+  .player.turn .name small { font-size: .75em; }
+  .player.turn .score { font-size: min(7vh, 56px); }
+  .stat {
+    background: var(--panel);
+    border: 3px solid var(--line);
+    border-radius: 16px;
+    padding: 14px 0;
+    text-align: center;
+  }
+  .stat .name { font-size: 20px; font-weight: bold; color: var(--sub); }
+  .stat .score { font-size: min(7vh, 54px); font-weight: bold; font-variant-numeric: tabular-nums; }
+  .quit {
+    flex: none;
+    height: 54px;
+    border-radius: 14px;
+    border: 2px solid var(--line);
+    background: var(--panel);
+    color: var(--sub);
+    font-size: 18px;
+  }
+
+  /* 確認 */
+  #confirm {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+    align-items: center;
+    justify-content: center;
+    background: rgba(20, 28, 40, .6);
+  }
+  #confirm.active { display: flex; }
+  .dialog {
+    background: var(--panel);
+    border-radius: 24px;
+    padding: 36px 40px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 30px;
+  }
+  .dialog p { font-size: 28px; font-weight: bold; }
+  .dialog .row { display: flex; gap: 20px; }
+  .dialog .big { min-width: 190px; }
+
+  /* 結果 */
+  #ranking { display: flex; flex-direction: column; gap: min(1.8vh, 14px); width: min(560px, 90%); }
+  .rank {
+    display: grid;
+    grid-template-columns: 110px 1fr auto;
+    align-items: center;
+    height: min(11vh, 84px);
+    padding: 0 28px;
+    border-radius: 18px;
+    border: 3px solid var(--line);
+    border-left: 16px solid var(--c);
+    background: var(--panel);
+    font-size: min(4.2vh, 32px);
+    font-weight: bold;
+  }
+  .rank.first { border-color: #e0a800; background: #fff6d6; border-left-color: var(--c); }
+  #solo { display: flex; flex-wrap: wrap; justify-content: center; gap: 24px; }
+  .solo-name { width: 100%; text-align: center; font-size: min(4.2vh, 32px); font-weight: bold; }
+  #solo .stat { width: 240px; }
+  #result .row { display: flex; gap: 24px; }
+</style>
+</head>
+<body>
+
+<section id="start" class="screen active">
+  <h1>三角比 神経衰弱</h1>
+  <div id="counts" class="choices">
+    <button type="button" class="choice" data-count="1">1人</button>
+    <button type="button" class="choice" data-count="2">2人</button>
+    <button type="button" class="choice" data-count="3">3人</button>
+    <button type="button" class="choice" data-count="4">4人</button>
+  </div>
+  <div id="names"></div>
+  <div id="levels" class="choices">
+    <button type="button" class="choice" data-level="acute">鋭角</button>
+    <button type="button" class="choice" data-level="full"></button>
+  </div>
+  <button type="button" id="startButton" class="big">開始</button>
+</section>
+
+<section id="play" class="screen">
+  <div id="board"></div>
+  <aside id="side">
+    <div id="status"></div>
+    <button type="button" id="quitButton" class="quit">最初に戻る</button>
+  </aside>
+</section>
+
+<section id="result" class="screen">
+  <h2>結果</h2>
+  <div id="ranking"></div>
+  <div id="solo"></div>
+  <div class="row">
+    <button type="button" id="againButton" class="big">もう一回</button>
+    <button type="button" id="homeButton" class="big secondary">最初に戻る</button>
+  </div>
+</section>
+
+<div id="confirm" role="dialog" aria-modal="true">
+  <div class="dialog">
+    <p>最初に戻りますか？</p>
+    <div class="row">
+      <button type="button" id="cancelButton" class="big secondary">つづける</button>
+      <button type="button" id="okButton" class="big">戻る</button>
+    </div>
+  </div>
+</div>
+
+<script src="katex/katex.min.js"></script>
+<script>
+"use strict";
+
+/* ===== LOGIC START（DOM を使わない部分） ===== */
+const PAIR_COUNT = 8;
+
+const VALUES = {
+  "0":      { tex: "0",                          num: 0 },
+  "1/2":    { tex: "\\dfrac{1}{2}",              num: 1 / 2 },
+  "1/r2":   { tex: "\\dfrac{1}{\\sqrt{2}}",      num: 1 / Math.sqrt(2) },
+  "r3/2":   { tex: "\\dfrac{\\sqrt{3}}{2}",      num: Math.sqrt(3) / 2 },
+  "1":      { tex: "1",                          num: 1 },
+  "1/r3":   { tex: "\\dfrac{1}{\\sqrt{3}}",      num: 1 / Math.sqrt(3) },
+  "r3":     { tex: "\\sqrt{3}",                  num: Math.sqrt(3) },
+  "-1/2":   { tex: "-\\dfrac{1}{2}",             num: -1 / 2 },
+  "-1/r2":  { tex: "-\\dfrac{1}{\\sqrt{2}}",     num: -1 / Math.sqrt(2) },
+  "-r3/2":  { tex: "-\\dfrac{\\sqrt{3}}{2}",     num: -Math.sqrt(3) / 2 },
+  "-1":     { tex: "-1",                         num: -1 },
+  "-1/r3":  { tex: "-\\dfrac{1}{\\sqrt{3}}",     num: -1 / Math.sqrt(3) },
+  "-r3":    { tex: "-\\sqrt{3}",                 num: -Math.sqrt(3) }
+};
+
+const TABLE = {
+  sin: { 0: "0", 30: "1/2",  45: "1/r2", 60: "r3/2", 90: "1", 120: "r3/2",  135: "1/r2",  150: "1/2",   180: "0" },
+  cos: { 0: "1", 30: "r3/2", 45: "1/r2", 60: "1/2",  90: "0", 120: "-1/2",  135: "-1/r2", 150: "-r3/2", 180: "-1" },
+  tan: { 0: "0", 30: "1/r3", 45: "1",    60: "r3",            120: "-r3",   135: "-1",    150: "-1/r3", 180: "0" }
+};
+
+/* 難易度ごとの出題の内訳（角度のグループと枚数） */
+const LEVELS = {
+  acute: [{ angles: [30, 45, 60], count: 8 }],
+  full: [
+    { angles: [120, 135, 150], count: 4 },
+    { angles: [30, 45, 60],    count: 2 },
+    { angles: [0, 90, 180],    count: 2 }
+  ]
+};
+const MAX_SAME_VALUE = 2;   // 同じ値になる式は 2 つまで
+
+function shuffle(list) {
+  const a = list.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function formulasFor(angles) {
+  const list = [];
+  for (const fn of Object.keys(TABLE)) {
+    for (const angle of angles) {
+      if (TABLE[fn][angle] !== undefined) list.push({ fn, angle, key: TABLE[fn][angle] });
+    }
+  }
+  return list;
+}
+
+function pickFormulas(level) {
+  /* sin・cos・tan は 3・3・2 組。どれが 2 組になるかは毎回ランダム */
+  const quota = { sin: 3, cos: 3, tan: 3 };
+  quota[shuffle(Object.keys(quota))[0]] = 2;
+  for (;;) {
+    const used = {};
+    const picked = [];
+    let ok = true;
+    for (const group of LEVELS[level]) {
+      let n = 0;
+      for (const f of shuffle(formulasFor(group.angles))) {
+        if (n === group.count) break;
+        if ((used[f.key] || 0) >= MAX_SAME_VALUE) continue;
+        used[f.key] = (used[f.key] || 0) + 1;
+        picked.push(f);
+        n++;
+      }
+      if (n < group.count) ok = false;
+    }
+    if (ok && Object.keys(TABLE).every(fn => picked.filter(f => f.fn === fn).length === quota[fn])) {
+      return picked;
+    }
+  }
+}
+
+function makeDeck(level) {
+  const cards = [];
+  for (const f of pickFormulas(level)) {
+    cards.push({ type: "expr", key: f.key, tex: "\\" + f.fn + " " + f.angle + "^\\circ" });
+    cards.push({ type: "value", key: f.key, tex: VALUES[f.key].tex });
+  }
+  return shuffle(cards);
+}
+
+/* 式 1 枚と値 1 枚で、値が等しければ正解 */
+function isPair(a, b) {
+  return a.type !== b.type && a.key === b.key;
+}
+
+/* 同点は同じ順位（1, 1, 3 …） */
+function ranking(scores) {
+  return scores
+    .map((score, player) => ({ player, score, rank: 1 + scores.filter(s => s > score).length }))
+    .sort((a, b) => a.rank - b.rank || a.player - b.player);
+}
+/* ===== LOGIC END ===== */
+
+const PLAYER_COLORS = ["#d6402f", "#1f6fd1", "#238a4b", "#8a46b8"];
+const SOLO_COLOR = "#2f6690";
+const MISS_DELAY = 1600;
+const END_DELAY = 1100;
+
+const $ = id => document.getElementById(id);
+const tex = src => katex.renderToString(src, { throwOnError: false });
+
+const NAME_MAX = 6;
+const setting = { count: 2, level: "acute", names: ["", "", "", ""] };
+let game = null;
+
+const escapeHtml = s => s.replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
+
+/* 空欄なら「プレイヤー1」など */
+function playerName(p) {
+  const name = Array.from(setting.names[p].trim()).slice(0, NAME_MAX).join("");
+  return escapeHtml(name || "プレイヤー" + (p + 1));
+}
+
+function showScreen(id) {
+  for (const s of document.querySelectorAll(".screen")) s.classList.toggle("active", s.id === id);
+  $("confirm").classList.remove("active");
+}
+
+function updateChoices() {
+  [...$("names").children].forEach((input, p) => { input.hidden = p >= setting.count; });
+  for (const b of document.querySelectorAll("[data-count]")) {
+    b.setAttribute("aria-pressed", String(Number(b.dataset.count) === setting.count));
+  }
+  for (const b of document.querySelectorAll("[data-level]")) {
+    b.setAttribute("aria-pressed", String(b.dataset.level === setting.level));
+  }
+}
+
+/* 進行中のタイマーを止めて、今のゲームを捨てる */
+function stopGame() {
+  if (!game) return;
+  clearTimeout(game.timeout);
+  clearInterval(game.clock);
+  game = null;
+}
+
+function startGame() {
+  stopGame();
+  document.activeElement.blur();
+  game = {
+    count: setting.count,
+    cards: makeDeck(setting.level),
+    scores: new Array(setting.count).fill(0),
+    turn: 0,
+    open: [],
+    locked: false,
+    moves: 0,
+    found: 0,
+    startedAt: null,
+    elapsed: 0,
+    timeout: 0,
+    clock: 0
+  };
+
+  const board = $("board");
+  board.textContent = "";
+  game.cards.forEach((card, i) => {
+    const el = document.createElement("button");
+    el.type = "button";
+    el.className = "card " + card.type;
+    el.setAttribute("aria-label", "カード" + (i + 1));
+    el.innerHTML = '<span class="face">' + tex(card.tex) + "</span>";
+    el.addEventListener("click", () => flipCard(i));
+    card.el = el;
+    card.matched = false;
+    board.appendChild(el);
+  });
+
+  buildStatus();
+  showScreen("play");
+  fitCards();
+}
+
+function buildStatus() {
+  const status = $("status");
+  if (game.count === 1) {
+    status.innerHTML =
+      '<div class="stat"><div class="name">' + playerName(0) + '</div></div>' +
+      '<div class="stat"><div class="name">手数</div><div class="score" id="moves">0</div></div>' +
+      '<div class="stat"><div class="name">タイム</div><div class="score" id="time">0:00</div></div>';
+    return;
+  }
+  status.innerHTML = game.scores.map((_, p) =>
+    '<div class="player" style="--c:' + PLAYER_COLORS[p] + '">' +
+    '<div class="name"></div><div class="score"></div></div>').join("");
+  updatePlayers();
+}
+
+function updatePlayers() {
+  [...$("status").children].forEach((el, p) => {
+    const isTurn = p === game.turn;
+    el.classList.toggle("turn", isTurn);
+    el.querySelector(".name").innerHTML = playerName(p) + (isTurn ? "<small>の番</small>" : "");
+    el.querySelector(".score").innerHTML = game.scores[p] + "<small>組</small>";
+  });
+}
+
+function formatTime(ms) {
+  const s = Math.floor(ms / 1000);
+  return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+}
+
+function tick() {
+  game.elapsed = Date.now() - game.startedAt;
+  $("time").textContent = formatTime(game.elapsed);
+}
+
+function flipCard(i) {
+  if (!game || game.locked) return;
+  const card = game.cards[i];
+  if (card.matched || game.open.includes(card)) return;
+
+  if (game.count === 1 && game.startedAt === null) {
+    game.startedAt = Date.now();
+    game.clock = setInterval(tick, 250);
+  }
+
+  card.el.classList.remove("closing");
+  card.el.classList.add("open");
+  card.el.setAttribute("aria-label", card.tex);
+  game.open.push(card);
+  if (game.open.length < 2) return;
+
+  const [a, b] = game.open;
+  game.moves++;
+  if (game.count === 1) $("moves").textContent = game.moves;
+
+  if (isPair(a, b)) {
+    const color = game.count === 1 ? SOLO_COLOR : PLAYER_COLORS[game.turn];
+    for (const c of game.open) {
+      c.matched = true;
+      c.el.classList.add("matched");
+      c.el.style.setProperty("--owner", color);
+    }
+    game.open = [];
+    game.found++;
+    game.scores[game.turn]++;
+    if (game.count > 1) updatePlayers();
+    if (game.found === PAIR_COUNT) {
+      game.locked = true;
+      if (game.count === 1) {
+        tick();
+        clearInterval(game.clock);
+      }
+      game.timeout = setTimeout(showResult, END_DELAY);
+    }
+    return;
+  }
+
+  game.locked = true;
+  game.timeout = setTimeout(() => {
+    for (const c of game.open) {
+      c.el.classList.remove("open");
+      c.el.classList.add("closing");
+      c.el.setAttribute("aria-label", "カード" + (game.cards.indexOf(c) + 1));
+    }
+    game.open = [];
+    game.locked = false;
+    if (game.count > 1) {
+      game.turn = (game.turn + 1) % game.count;
+      updatePlayers();
+    }
+  }, MISS_DELAY);
+}
+
+function showResult() {
+  const solo = game.count === 1;
+  $("ranking").style.display = solo ? "none" : "";
+  $("solo").style.display = solo ? "" : "none";
+  if (solo) {
+    $("solo").innerHTML =
+      '<div class="solo-name">' + playerName(0) + "</div>" +
+      '<div class="stat"><div class="name">手数</div><div class="score">' + game.moves + "</div></div>" +
+      '<div class="stat"><div class="name">タイム</div><div class="score">' + formatTime(game.elapsed) + "</div></div>";
+  } else {
+    $("ranking").innerHTML = ranking(game.scores).map(r =>
+      '<div class="rank' + (r.rank === 1 ? " first" : "") + '" style="--c:' + PLAYER_COLORS[r.player] + '">' +
+      "<span>" + r.rank + "位</span><span>" + playerName(r.player) + "</span><span>" + r.score + "組</span></div>").join("");
+  }
+  showScreen("result");
+}
+
+/* カードの大きさに合わせて数式の文字サイズを決める */
+function fitCards() {
+  const first = $("board").firstElementChild;
+  if (!first || !first.offsetWidth) return;
+  const w = first.offsetWidth;
+  const h = first.offsetHeight;
+  $("board").style.setProperty("--fe", Math.floor(Math.min(w / 4.7, h / 3.2)) + "px");
+  $("board").style.setProperty("--fv", Math.floor(Math.min(w / 3.8, h / 3.7)) + "px");
+}
+
+document.querySelector('[data-level="full"]').innerHTML = tex("0^\\circ") + "〜" + tex("180^\\circ");
+for (const b of document.querySelectorAll("[data-count]")) {
+  b.addEventListener("click", () => { setting.count = Number(b.dataset.count); updateChoices(); });
+}
+for (const b of document.querySelectorAll("[data-level]")) {
+  b.addEventListener("click", () => { setting.level = b.dataset.level; updateChoices(); });
+}
+setting.names.forEach((_, p) => {
+  const input = document.createElement("input");
+  input.type = "text";
+  input.maxLength = NAME_MAX;
+  input.placeholder = "プレイヤー" + (p + 1);
+  input.autocomplete = "off";
+  input.enterKeyHint = "done";
+  input.style.setProperty("--c", PLAYER_COLORS[p]);
+  input.addEventListener("input", () => { setting.names[p] = input.value; });
+  input.addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing) input.blur(); });
+  $("names").appendChild(input);
+});
+$("startButton").addEventListener("click", startGame);
+$("againButton").addEventListener("click", startGame);
+$("homeButton").addEventListener("click", () => { stopGame(); showScreen("start"); });
+$("quitButton").addEventListener("click", () => $("confirm").classList.add("active"));
+$("cancelButton").addEventListener("click", () => $("confirm").classList.remove("active"));
+$("okButton").addEventListener("click", () => { stopGame(); showScreen("start"); });
+window.addEventListener("resize", fitCards);
+document.addEventListener("dblclick", e => e.preventDefault());
+document.addEventListener("gesturestart", e => e.preventDefault());
+updateChoices();
+</script>
+</body>
+</html>
